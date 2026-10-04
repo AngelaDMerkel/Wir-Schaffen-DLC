@@ -50,6 +50,8 @@ EXCOGITARE_WORLD_SIZES = (
 )
 EXCOGITARE_CUSTOM_WORLD_TYPES = frozenset(item[0] for item in EXCOGITARE_WORLD_SIZES)
 RESTORE_STOCK_NAME = "Restore stock Civilization V"
+LEKMOD_INSTALL_NAME = "Install or update Lekmod"
+INSTALL_MODES = ('very-best-mods', 'installed', 'excogitare-patch', 'restore-stock', 'lekmod')
 STOCK_REBUILD_CACHE_NAMES = (
     "Civ5CoreDatabase.db",
     "Civ5DebugDatabase.db",
@@ -342,7 +344,7 @@ def installation_mode_menu(
     selected: int = 0,
     full_screen: bool = False,
 ) -> str:
-    if selected not in {0, 1, 2, 3}:
+    if selected not in range(len(INSTALL_MODES)):
         raise ValueError(f"invalid installation-mode selection: {selected}")
     reset = TUI_RESET if color else ""
     bold = "\033[1m" if color else ""
@@ -363,6 +365,9 @@ def installation_mode_menu(
         "Remove Wir Schaffen DLC and restore the verified original game"
         if width >= 68
         else "Remove generated DLC and restore Civ V",
+        "Download the latest native GameCore and matching Lekmod content"
+        if width >= 68
+        else "Latest native Lekmod GameCore and content",
     )
 
     def option_lines(
@@ -423,16 +428,20 @@ def installation_mode_menu(
         "REVERT",
         red,
     )
+    lekmod_title, lekmod_description = option_lines(
+        4, LEKMOD_INSTALL_NAME, descriptions[4], 'GAMECORE', cyan,
+    )
     hints = (
         "[↑/↓] move   [ENTER] launch   [Q/ESC] abort"
         if full_screen
-        else "[1/2/3/4] select   [ENTER] launch 01   [Q] abort"
+        else "[1/2/3/4/5] select   [ENTER] launch 01   [Q] abort"
     )
     options = (
         (best_title, best_description),
         (local_title, local_description),
         (patch_title, patch_description),
         (restore_title, restore_description),
+        (lekmod_title, lekmod_description),
     )
     lines = [f"{bold}SELECT PROGRAM{reset}", ""]
     for index, (title_line, description_line) in enumerate(options):
@@ -476,6 +485,8 @@ def decode_terminal_key(data: bytes) -> str | None:
         return "third"
     if data == b"4":
         return "fourth"
+    if data == b"5":
+        return "fifth"
     if data in {b"q", b"Q", b"\x03", b"\x1b"}:
         return "quit"
     return None
@@ -557,12 +568,13 @@ def paint_terminal_rows(
 
 def full_screen_mode_frame(selected: int, color: bool) -> str:
     size = shutil.get_terminal_size(fallback=(80, 30))
+    menu = installation_mode_menu(color, selected=selected, full_screen=True)
+    full_banner = terminal_banner(color)
     banner = (
-        terminal_banner(color)
-        if size.lines >= 28 and size.columns >= 60
+        full_banner
+        if len(full_banner.splitlines()) + 2 + len(menu.splitlines()) <= size.lines and size.columns >= 60
         else compact_terminal_banner(color)
     )
-    menu = installation_mode_menu(color, selected=selected, full_screen=True)
     body = f"{banner}\n\n{menu}"
     body_lines = body.splitlines()
     top_padding = max(0, (size.lines - len(body_lines)) // 2)
@@ -577,6 +589,7 @@ PROGRAM_LABELS = {
     "installed": "PROGRAM 02 · PACKAGE INSTALLED MODS & MAPS",
     "excogitare-patch": "PROGRAM 03 · ANGELADMERKEL'S MAP PATCH",
     "restore-stock": "PROGRAM 04 · RESTORE STOCK CIVILIZATION V",
+    "lekmod": "PROGRAM 05 · INSTALL OR UPDATE LEKMOD",
 }
 
 
@@ -932,12 +945,12 @@ class FullScreenTerminalUI:
                 continue
             key = read_terminal_key(self.file_descriptor)
             if key == "up":
-                selected = (selected - 1) % 4
+                selected = (selected - 1) % len(INSTALL_MODES)
                 last_size = None
             elif key == "down":
-                selected = (selected + 1) % 4
+                selected = (selected + 1) % len(INSTALL_MODES)
                 last_size = None
-            elif key in {"first", "second", "third", "fourth", "select"}:
+            elif key in {"first", "second", "third", "fourth", "fifth", "select"}:
                 if key == "first":
                     selected = 0
                 elif key == "second":
@@ -946,12 +959,9 @@ class FullScreenTerminalUI:
                     selected = 2
                 elif key == "fourth":
                     selected = 3
-                mode = (
-                    "very-best-mods",
-                    "installed",
-                    "excogitare-patch",
-                    "restore-stock",
-                )[selected]
+                elif key == "fifth":
+                    selected = 4
+                mode = INSTALL_MODES[selected]
                 self.set_program(mode)
                 return mode
             elif key == "quit":
@@ -992,10 +1002,10 @@ def choose_install_mode_full_screen(color: bool) -> str:
                 continue
             key = read_terminal_key(file_descriptor)
             if key == "up":
-                selected = (selected - 1) % 4
+                selected = (selected - 1) % len(INSTALL_MODES)
                 last_size = None
             elif key == "down":
-                selected = (selected + 1) % 4
+                selected = (selected + 1) % len(INSTALL_MODES)
                 last_size = None
             elif key == "first":
                 return "very-best-mods"
@@ -1005,13 +1015,10 @@ def choose_install_mode_full_screen(color: bool) -> str:
                 return "excogitare-patch"
             elif key == "fourth":
                 return "restore-stock"
+            elif key == "fifth":
+                return "lekmod"
             elif key == "select":
-                return (
-                    "very-best-mods",
-                    "installed",
-                    "excogitare-patch",
-                    "restore-stock",
-                )[selected]
+                return INSTALL_MODES[selected]
             elif key == "quit":
                 return "quit"
 
@@ -1083,7 +1090,7 @@ def choose_install_mode(
             pass
     output_fn("\n" + installation_mode_menu(color))
     while True:
-        value = input_fn("\nPROGRAM [1; Enter=1; 2; 3; 4; q] > ").strip().lower()
+        value = input_fn("\nPROGRAM [1; Enter=1; 2; 3; 4; 5; q] > ").strip().lower()
         if value in {"q", "quit"}:
             return "quit"
         if value in {"", "1"}:
@@ -1094,7 +1101,9 @@ def choose_install_mode(
             return "excogitare-patch"
         if value == "4":
             return "restore-stock"
-        output_fn("  Choose 1, 2, 3, 4, or q.")
+        if value == "5":
+            return "lekmod"
+        output_fn("  Choose 1, 2, 3, 4, 5, or q.")
 
 
 def unique_existing_dirs(paths: Sequence[Path]) -> list[Path]:
@@ -2266,6 +2275,8 @@ def run_gamecore(
     install: Civ5Install,
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
+    terminal_ui: FullScreenTerminalUI | None = None,
+    human: bool = False,
 ) -> int:
     manager = gamecore.ProductManager(install.game_app, install.user_data)
     product = args.gamecore
@@ -2295,12 +2306,39 @@ def run_gamecore(
         with contextlib.ExitStack() as stack:
             package = None
             manifest = None
+            release = None
             if product != 'stock':
+                if list((install.game_app / gamecore.DLC_RELATIVE).glob('*/pack-report.json')):
+                    raise InstallerError('Restore existing WSDLC mod/map packages before installing a native GameCore.')
                 if package_path is None:
-                    package_path, digest = gamecore.download_release(product, Path(temporary) / 'release.zip')
+                    output_fn('Checking the latest native Lekmod release…' if product == 'lekmod' else 'Checking native releases…')
+                    if terminal_ui is not None:
+                        terminal_ui.set_progress('DOWNLOAD', product.title(), 0, 1, detail='Checking published native releases')
+                    release = gamecore.resolve_release(product)
+                    if release.get('prerelease'):
+                        output_fn('This is a preview build; full gameplay qualification is still in progress.')
+                    progress = None
+                    if terminal_ui is not None:
+                        progress = lambda completed, total: terminal_ui.set_progress(
+                            'DOWNLOAD', product.title(), 1, 1, completed, total,
+                            detail='Downloading the verified native package', byte_progress=True)
+                    package_path, digest = gamecore.download_release(product, Path(temporary) / 'release.zip', release, progress)
+                if terminal_ui is not None:
+                    terminal_ui.set_progress('VERIFY', product.title(), 1, 1, detail='Checking package hashes, signatures, and source')
                 package, manifest = stack.enter_context(gamecore.open_artifact(package_path, digest))
+                if release is not None:
+                    gamecore.verify_release_identity(manifest, product, release)
             plan = manager.plan(product, manifest)
-            output_fn(json.dumps(plan, indent=2))
+            if human:
+                if manifest:
+                    version = re.sub(r'[^A-Za-z0-9._+-]', '?', manifest['version'])
+                    output_fn(f'\nReady to install {product.title()} {version} (build {manifest["source"]["commit"][:8]}).')
+                    output_fn('The GameCore and matching DLC will be installed together.')
+                    output_fn('The original game files will be kept for restoration.')
+                else:
+                    output_fn('\nRestore the original GameCore and executable, and remove managed native DLC.')
+            else:
+                output_fn(json.dumps(plan, indent=2))
             if args.dry_run:
                 output_fn('Dry run complete. No application or installation state was changed.')
                 return 0
@@ -2309,7 +2347,16 @@ def run_gamecore(
                 return 0
             if subprocess.run(['pgrep', '-x', 'Civilization V'], capture_output=True).returncode == 0:
                 raise InstallerError('Quit Civilization V before switching GameCore products')
-            output_fn(json.dumps(manager.switch(product, package), indent=2))
+            if terminal_ui is not None:
+                terminal_ui.set_progress('INSTALL', product.title(), 1, 1, detail='Applying the verified installation transaction')
+            result = manager.switch(product, package)
+            if terminal_ui is not None:
+                terminal_ui.set_progress('INSTALL', product.title(), 1, 1, 1, 1, detail='Installation verified')
+            if human:
+                output_fn('✓ Original GameCore and native game files restored.' if product == 'stock'
+                          else f'✓ {product.title()} installed. Launch Civilization V normally through Steam.')
+            else:
+                output_fn(json.dumps(result, indent=2))
     return 0
 
 
@@ -2341,6 +2388,7 @@ def run(
     # The existing content/engine modes must not claim stock restoration or
     # introduce a second product while a custom native GameCore is active.
     native_binary = install.game_app / gamecore.BINARY_RELATIVE
+    native_requires_attention = False
     if native_binary.exists() and not args.restore_engine_patch:
         manager = gamecore.ProductManager(install.game_app, install.user_data)
         native_state = manager._state()
@@ -2350,7 +2398,7 @@ def run(
         if (gamecore.sha256(native_binary) not in gamecore.CATALOG['stock_hashes']
                 or manager.transaction.exists() or has_native_payload
                 or (native_state and native_state['product'] != 'stock')):
-            raise InstallerError('Native GameCore requires attention; use --gamecore status, then --gamecore stock before other installation modes')
+            native_requires_attention = True
     if args.restore_engine_patch:
         restored = restore_colossal_engine_patch(install.game_app, install.user_data)
         output_fn(
@@ -2384,6 +2432,12 @@ def run(
         return 0
     if terminal_ui is not None and terminal_ui.program != PROGRAM_LABELS.get(mode):
         terminal_ui.set_program(mode)
+    if mode == 'lekmod' or (mode == 'restore-stock' and native_requires_attention):
+        native_args = argparse.Namespace(**vars(args))
+        native_args.gamecore = 'lekmod' if mode == 'lekmod' else 'stock'
+        return run_gamecore(native_args, install, input_fn, output_fn, terminal_ui=terminal_ui, human=True)
+    if native_requires_attention:
+        raise InstallerError('A native GameCore is active or needs attention. Use Install or update Lekmod, Restore stock Civilization V, or --gamecore status.')
     validate_exclusive_mode(install.dlc_dir, mode)
 
     output_fn(f"\nGame: {install.game_app}")

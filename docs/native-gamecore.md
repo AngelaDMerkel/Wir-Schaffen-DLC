@@ -5,6 +5,8 @@ The products have separate binaries and content. Exactly one product is active.
 
 ```sh
 wir-schaffen-dlc --gamecore status
+wir-schaffen-dlc --gamecore lekmod --dry-run
+wir-schaffen-dlc --gamecore lekmod
 wir-schaffen-dlc --gamecore lekmod --gamecore-package /path/to/release.zip --gamecore-sha256 SHA256 --dry-run
 wir-schaffen-dlc --gamecore lekmod --gamecore-package /path/to/release.zip --gamecore-sha256 SHA256
 wir-schaffen-dlc --gamecore vox-populi --gamecore-package /path/to/vp-release.zip --gamecore-sha256 SHA256
@@ -17,6 +19,13 @@ or the trusted release catalog. A checksum inside the downloaded archive is
 not an independent trust anchor. `--game-app` and `--user-data` select explicit
 installation paths. `--yes` skips the tool's final interactive confirmation.
 Quit Civ V before changing products.
+
+Choose **05 · Install or update Lekmod** in the main menu to install the newest
+published native Lekmod package. The installer checks GitHub at install time,
+so subsequent native releases do not require a WSDLC update. Native preview
+releases are eligible and are identified before installation is confirmed.
+The menu's stock-restoration option also works when a native GameCore is active.
+Restore any existing WSDLC mod/map packages before installing a native GameCore.
 
 Installing the same product with a newer verified artifact updates it.
 Installing the other product switches both GameCore and DLC. Restoring stock
@@ -58,12 +67,22 @@ GameCore/payload hashes, ABI, game hashes, conflicts, and fixed destinations
 are checked. Traversal, duplicate/case-colliding paths, links, and special
 files are rejected before extraction.
 
-The public release catalog is intentionally empty until local build, content,
-runtime validation, and publication authorization succeed. A product request
-without a local package fails clearly while no public release exists. Future
-catalog entries must contain a GitHub release URL and independently pinned
-archive digest. No repositories, releases, or branches were published by this
-local reorganization.
+Lekmod discovery selects the most recently published non-draft release whose
+tag starts with `macos-`. It requires exactly one uploaded `Lekmod-native.zip`
+asset, a bounded size, and GitHub's independently reported SHA-256 digest.
+Windows releases and source archives are excluded. The downloaded package must
+match that digest, name Lekmod as its product, record clean source, and identify
+the exact commit resolved from the release tag. Missing or invalid metadata in
+the newest native release causes an error rather than a silent downgrade.
+
+Native release producers should tag the exact packaged source, for example
+`macos-v35.2003-575a645c`, and upload the complete package before publishing the
+release. Mark preview builds as prereleases until their stated qualification
+requirements have passed. Package verification and installation checks do not
+establish complete gameplay compatibility.
+
+Vox Populi currently requires a local archive and its independently recorded
+SHA-256. Its Windows releases are not treated as compatible macOS packages.
 
 Release producers ad-hoc sign the GameCore before hashing it. The installer
 verifies that signature and copies the signed bytes without re-signing, so

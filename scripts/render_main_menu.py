@@ -36,7 +36,7 @@ def render() -> str:
     plain = installer.TUI_CONTROL_SEQUENCE_RE.sub('', frame)
     for label in ('SELECT PROGRAM', installer.best_mods.PRESET_NAME,
                   'Package installed mods & maps', "Install AngelaDMerkel's map patch",
-                  installer.RESTORE_STOCK_NAME, '[ENTER] launch'):
+                  installer.RESTORE_STOCK_NAME, installer.LEKMOD_INSTALL_NAME, '[ENTER] launch'):
         if label not in plain:
             raise ValueError(f'main menu is incomplete: missing {label}')
 
@@ -88,7 +88,7 @@ def render() -> str:
     output = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-labelledby="title description">',
         '<title id="title">Wir Schaffen DLC main menu</title>',
-        '<desc id="description">Generated from the application screen renderer. All four programs are visible; AngelaDMerkel’s Very Best Mods is selected.</desc>',
+        '<desc id="description">Generated from the application screen renderer. All five programs are visible; AngelaDMerkel’s Very Best Mods is selected.</desc>',
         f'<rect width="{width}" height="{height}" fill="{color(default_bg)}"/>',
         '<g font-family="Menlo, DejaVu Sans Mono, monospace" font-size="16" xml:space="preserve">',
     ]

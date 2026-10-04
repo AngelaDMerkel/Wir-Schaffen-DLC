@@ -75,6 +75,36 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("\033", banner)
         self.assertLessEqual(max(map(len, banner.splitlines())), 88)
 
+    def test_lekmod_is_selectable_and_visible_in_a_standard_terminal(self):
+        self.assertEqual(INSTALLER.decode_terminal_key(b'5'), 'fifth')
+        self.assertEqual(INSTALLER.choose_install_mode(False, None, [], lambda _: '5', lambda _: None), 'lekmod')
+        with mock.patch.object(INSTALLER.shutil, 'get_terminal_size', return_value=os.terminal_size((120, 30))):
+            frame = INSTALLER.full_screen_mode_frame(4, color=False)
+        self.assertIn(INSTALLER.LEKMOD_INSTALL_NAME, frame)
+        self.assertIn(INSTALLER.RESTORE_STOCK_NAME, frame)
+        self.assertIn('[ENTER] launch', frame)
+
+    def test_native_install_and_restore_menu_choices_are_reachable_with_lekmod_active(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            install = self.make_install(Path(temporary))
+            binary = install.game_app / INSTALLER.gamecore.BINARY_RELATIVE
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b'active native GameCore')
+            manager = mock.Mock()
+            manager._state.return_value = {'product': 'lekmod'}
+            manager._payload_path.side_effect = lambda product: Path(temporary) / product
+            manager.transaction = Path(temporary) / 'transaction'
+            for selected, product in [('lekmod', 'lekmod'), ('restore-stock', 'stock')]:
+                with mock.patch.object(INSTALLER, 'discover_game_apps', return_value=[install.game_app]), \
+                        mock.patch.object(INSTALLER, 'discover_user_data_dirs', return_value=[install.user_data]), \
+                        mock.patch.object(INSTALLER.gamecore, 'ProductManager', return_value=manager), \
+                        mock.patch.object(INSTALLER, 'choose_install_mode', return_value=selected), \
+                        mock.patch.object(INSTALLER, 'run_gamecore', return_value=0) as native:
+                    args = INSTALLER.make_parser().parse_args([])
+                    self.assertEqual(INSTALLER.run(args, input_fn=lambda _: '', output_fn=lambda _: None), 0)
+                self.assertEqual(native.call_args.args[0].gamecore, product)
+                self.assertTrue(native.call_args.kwargs['human'])
+
     def test_download_check_does_not_discover_or_modify_a_game_installation(self):
         source = next(source for source in INSTALLER.best_mods.SOURCES if source.published_file_id == '233614126')
         item = mock.Mock(source=source)
@@ -235,7 +265,7 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("▲ PACKAGE", first)
         self.assertNotIn("◆ INSTALL", first)
         with self.assertRaisesRegex(ValueError, "invalid installation-mode selection"):
-            INSTALLER.installation_mode_menu(selected=4)
+            INSTALLER.installation_mode_menu(selected=5)
 
     def test_terminal_key_decoder_supports_arrows_enter_shortcuts_and_quit(self):
         self.assertEqual(INSTALLER.decode_terminal_key(b"\x1b[A"), "up")

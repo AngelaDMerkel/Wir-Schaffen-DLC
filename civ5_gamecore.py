@@ -17,7 +17,8 @@ import stat
 import subprocess
 import tempfile
 import uuid
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
+from urllib.request import Request
 import zipfile
 
 from civ5_network import urlopen
@@ -34,9 +35,10 @@ PRODUCTS = {
     'lekmod': {'repository': 'https://github.com/AngelaDMerkel/Lekmod', 'payload': 'LEKMOD'},
     'vox-populi': {'repository': 'https://github.com/AngelaDMerkel/Community-Patch-DLL-macOS', 'payload': 'VoxPopuli'},
 }
-# Release entries are added only after validation and publication authorization.
-# Each entry contains product, version, url, and an independently pinned sha256.
+# Optional explicit release pins. Lekmod otherwise resolves a published native
+# package and its independent asset digest from the trusted GitHub repository.
 RELEASES: dict[str, dict[str, str]] = {}
+NATIVE_ASSETS = {'lekmod': 'Lekmod-native.zip'}
 CATALOG = {
     'products': PRODUCTS, 'stock_hashes': [STOCK_HASH], 'host_hashes': [HOST_HASH],
     'legacy_lekmod': {
@@ -213,26 +215,118 @@ def open_artifact(archive: Path, expected_sha256: str, catalog: dict = CATALOG):
             raise GameCoreError('could not read GameCore archive: ' + str(error)) from error
 
 
-def download_release(product: str, destination: Path) -> tuple[Path, str]:
-    release = RELEASES.get(product)
-    if not release:
-        raise GameCoreError(f'no validated public {product} release is cataloged yet; use a local archive and its independently recorded SHA-256')
+def github_json(url: str):
+    request = Request(url, headers={'User-Agent': 'Wir-Schaffen-DLC', 'Accept': 'application/vnd.github+json'})
+    try:
+        with urlopen(request, timeout=30) as response:
+            data = response.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024:
+            raise GameCoreError('GitHub release metadata exceeds its size limit')
+        return json.loads(data)
+    except (OSError, ValueError) as error:
+        raise GameCoreError('could not check native releases on GitHub: ' + str(error)) from error
+
+
+def resolve_release(product: str) -> dict:
+    if product not in PRODUCTS:
+        raise GameCoreError('unknown GameCore product')
+    if product in RELEASES:
+        return dict(RELEASES[product])
+    asset_name = NATIVE_ASSETS.get(product)
+    if not asset_name:
+        raise GameCoreError(f'no native {product} download is configured; use a local verified package')
+    repository = PRODUCTS[product]['repository'].removeprefix('https://github.com/')
+    api = 'https://api.github.com/repos/' + repository
+    # These repositories may also publish Windows archives. Only explicitly
+    # named macOS releases and their native asset are eligible, including previews.
+    candidates = []
+    for page in range(1, 4):
+        releases = github_json(f'{api}/releases?per_page=100&page={page}')
+        if not isinstance(releases, list):
+            raise GameCoreError('GitHub returned an invalid release list')
+        for release in releases:
+            if not isinstance(release, dict) or release.get('draft'):
+                continue
+            tag = release.get('tag_name', '')
+            if not isinstance(tag, str) or not re.fullmatch(r'macos-[A-Za-z0-9][A-Za-z0-9._-]*', tag):
+                continue
+            if not isinstance(release.get('published_at'), str):
+                continue
+            candidates.append(release)
+        if len(releases) < 100:
+            break
+    if not candidates:
+        raise GameCoreError(f'no native {product} release has been published yet; use a local archive with --gamecore-package and --gamecore-sha256')
+    release = max(candidates, key=lambda item: (item['published_at'], item.get('id', 0)))
+    inventory = release.get('assets', [])
+    if not isinstance(inventory, list):
+        raise GameCoreError('GitHub returned an invalid native asset list')
+    assets = [item for item in inventory if isinstance(item, dict) and item.get('name') == asset_name]
+    if len(assets) != 1:
+        raise GameCoreError('the latest native release is missing its unique verified package')
+    asset = assets[0]
+    digest = asset.get('digest', '')
+    if not isinstance(digest, str) or not digest.startswith('sha256:'):
+        raise GameCoreError('GitHub has not provided a SHA-256 digest for the native package')
+    digest = digest.removeprefix('sha256:')
+    require_hash(digest)
+    size = asset.get('size')
+    if asset.get('state') != 'uploaded' or not isinstance(size, int) or not 0 < size <= 2 * 1024**3:
+        raise GameCoreError('native release asset is incomplete or exceeds the size limit')
+    tag = release['tag_name']
+    expected_url = PRODUCTS[product]['repository'] + '/releases/download/' + quote(tag, safe='') + '/' + asset_name
+    if asset.get('browser_download_url') != expected_url:
+        raise GameCoreError('native release asset URL does not match its trusted repository and tag')
+    commit_record = github_json(api + '/commits/' + quote(tag, safe=''))
+    source = commit_record.get('sha', '') if isinstance(commit_record, dict) else ''
+    if not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source):
+        raise GameCoreError('native release tag does not resolve to a full source commit')
+    return {'product': product, 'tag': tag, 'url': expected_url, 'sha256': digest,
+            'size': size, 'source_commit': source, 'prerelease': bool(release.get('prerelease'))}
+
+
+def verify_release_identity(manifest: dict, product: str, release: dict) -> None:
+    if manifest['product'] != product:
+        raise GameCoreError('downloaded native package is for a different product')
+    if release.get('source_commit') and manifest['source']['commit'] != release['source_commit']:
+        raise GameCoreError('native package source does not match the published release tag')
+    if manifest['source'].get('dirty') is not False:
+        raise GameCoreError('published native package was built from uncommitted source')
+
+
+def download_release(product: str, destination: Path, release: dict | None = None,
+                     progress_fn=None) -> tuple[Path, str]:
+    release = resolve_release(product) if release is None else release
     prefix = PRODUCTS[product]['repository'] + '/releases/download/'
     if not release['url'].startswith(prefix):
         raise GameCoreError('release URL is outside the trusted product repository')
     require_hash(release['sha256'])
-    with urlopen(release['url'], timeout=60) as response, destination.open('xb') as stream:
-        final = urlparse(response.url)
-        if final.scheme != 'https' or final.hostname not in {'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}:
-            raise GameCoreError('release redirected outside GitHub asset hosting')
-        total = 0
-        while data := response.read(1024 * 1024):
-            total += len(data)
-            if total > 2 * 1024**3:
-                raise GameCoreError('release download exceeds size limit')
-            stream.write(data)
-    if sha256(destination) != release['sha256']:
-        raise GameCoreError('downloaded release failed SHA-256 verification')
+    created = False
+    try:
+        with urlopen(release['url'], timeout=60) as response, destination.open('xb') as stream:
+            created = True
+            final = urlparse(response.url)
+            if final.scheme != 'https' or final.hostname not in {'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}:
+                raise GameCoreError('release redirected outside GitHub asset hosting')
+            total = 0
+            expected = release.get('size', 0)
+            if progress_fn:
+                progress_fn(0, expected)
+            while data := response.read(1024 * 1024):
+                total += len(data)
+                if total > 2 * 1024**3 or (expected and total > expected):
+                    raise GameCoreError('release download exceeds its size limit')
+                stream.write(data)
+                if progress_fn:
+                    progress_fn(total, expected)
+        if expected and total != expected:
+            raise GameCoreError('native release download is incomplete')
+        if sha256(destination) != release['sha256']:
+            raise GameCoreError('downloaded release failed SHA-256 verification')
+    except Exception:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
     return destination, release['sha256']
 
 

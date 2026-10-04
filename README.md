@@ -8,7 +8,7 @@ and maps into authenticated `.Civ5Pkg` DLC, installs them transactionally, and
 keeps the complete workflow inside a full-screen terminal interface.
 
 <p align="center">
-  <img src="assets/wir-schaffen-dlc-main.svg" alt="The Wir Schaffen DLC main menu with all four programs" width="1100" style="border-radius: 12px;">
+  <img src="assets/wir-schaffen-dlc-main.svg" alt="The Wir Schaffen DLC main menu with all five programs" width="1100" style="border-radius: 12px;">
   <br>
   <em>The interactive main menu, rendered from the application</em>
 </p>
@@ -37,6 +37,8 @@ keeps the complete workflow inside a full-screen terminal interface.
   and invalidates only rebuildable game caches.
 - Standalone Apple Silicon and Intel releases; Python is not required on the
   destination Mac.
+- Native Lekmod installation and updates from the latest published macOS
+  package, with verified downloads and restoration of the original game files.
 
 ## Programs
 
@@ -46,6 +48,7 @@ keeps the complete workflow inside a full-screen terminal interface.
 | **02 · Package installed mods & maps** | Select compatible content already present in this Civ V installation and install it as multiplayer DLC. |
 | **03 · Install AngelaDMerkel's map patch** | Add Excogitare's custom world sizes and the reversible native geometry guard. |
 | **04 · Restore stock Civilization V** | Remove verified tool-owned DLC, restore the stock executable and rebuild the game database cache. |
+| **05 · Install or update Lekmod** | Find the latest native Lekmod release, verify its package and source commit, and install its GameCore with matching DLC. Preview builds are identified before confirmation. |
 
 ## Install and run
 
@@ -114,5 +117,6 @@ source attribution is recorded in [NOTICE](NOTICE).
 
 Native Lekmod and Vox Populi GameCore installation, switching, and stock
 restoration are documented in [Native GameCore products](docs/native-gamecore.md).
-The native public catalog is pending validation/publication; local artifacts use
-an explicitly supplied archive SHA-256.
+Lekmod downloads come from native releases in the trusted Lekmod repository.
+Local artifacts use an explicitly supplied archive SHA-256. Vox Populi still
+requires a locally prepared package.
